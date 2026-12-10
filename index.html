@@ -1,0 +1,107 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#101a13">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="Kingdoms United">
+<link rel="manifest" href="manifest.json">
+<link rel="apple-touch-icon" href="icons/icon-192.png">
+<title>KINGDOMS UNITED</title>
+<style>
+:root{color-scheme:dark;--bg:#0b120d;--panel:#17231a;--line:#354b39;--green:#9fce72;--red:#e77b67;--gold:#e4c56a}
+*{box-sizing:border-box}body{margin:0;background:radial-gradient(ellipse at top,#1a2b1d,#080d09 70%);color:#edf4e9;font:15px system-ui,-apple-system,sans-serif;min-height:100vh;padding:env(safe-area-inset-top) 12px env(safe-area-inset-bottom)}
+main{max-width:620px;margin:auto;padding:14px 0 24px}.brand{text-align:center;letter-spacing:3px;font-weight:900;font-size:clamp(23px,6vw,34px);color:#d8e9c9}.sub{text-align:center;color:#9eb19b;font-size:11px;letter-spacing:2px;margin:3px 0 15px}
+.panel{background:linear-gradient(145deg,#1b2a1e,#111a14);border:1px solid var(--line);border-radius:15px;padding:12px;margin:10px 0;box-shadow:0 8px 22px #0005}
+.stats{display:grid;grid-template-columns:repeat(3,1fr);gap:8px}.stat{background:#0d160f;border-radius:10px;padding:9px;text-align:center}.stat b{display:block;color:var(--green);font-size:20px}.stat small{color:#a7b5a4}
+#board{display:grid;grid-template-columns:repeat(7,1fr);gap:4px;max-width:460px;margin:10px auto}.tile{aspect-ratio:1;border:1px solid #425844;border-radius:7px;background:#243a29;display:grid;place-items:center;font-size:clamp(19px,6vw,29px);position:relative;cursor:pointer;user-select:none}.tile:nth-child(odd){background:#1e3224}.tile.selected{outline:3px solid var(--gold);outline-offset:1px}.tile.target{border:2px solid var(--green);background:#38563a}.tile .hp{position:absolute;bottom:2px;right:4px;font-size:9px;color:white;text-shadow:0 1px 3px #000}
+.actions{display:grid;grid-template-columns:repeat(2,1fr);gap:8px}.actions button,.primary{background:#2c482f;color:#f1f8eb;border:1px solid #668b57;border-radius:10px;padding:12px 8px;font-weight:700;font-size:14px}.actions button:disabled{opacity:.35}.primary{background:#8aa956;color:#10170d;border:0;width:100%;margin-top:8px}
+.status{color:#c3d1bd;min-height:38px;line-height:1.4}.hint{font-size:12px;color:#91a18e;line-height:1.45}.log{font-size:12px;color:#b5c5b0;max-height:90px;overflow:auto;line-height:1.5}
+h3{font-size:13px;letter-spacing:1px;color:#c7d8bd;margin:0 0 8px}.footer{text-align:center;color:#728372;font-size:10px;margin-top:16px}
+</style>
+</head>
+<body><main>
+<div class="brand">KINGDOMS UNITED</div><div class="sub">SURVIVAL • FIELD PROTOTYPE 0.2</div>
+<section class="panel stats">
+ <div class="stat"><b id="base">100</b><small>HQ integrity</small></div>
+ <div class="stat"><b id="steel">30</b><small>Steel</small></div>
+ <div class="stat"><b id="wave">1 / 5</b><small>Wave</small></div>
+</section>
+<section class="panel">
+ <h3>TACTICAL MAP</h3><div id="board" aria-label="Battlefield grid"></div>
+ <div class="hint">Tap one of your units, then choose MOVE or ATTACK and tap a highlighted tile or enemy. Your HQ is 🏰. Keep enemies away from it.</div>
+</section>
+<section class="panel">
+ <h3>COMMAND</h3><div class="status" id="status">Select a unit to issue orders.</div>
+ <div class="actions">
+  <button id="move">↗ Move</button><button id="attack">⚔ Attack</button>
+  <button id="recruit">＋ Recruit infantry (15)</button><button id="tank">▣ Deploy tank (30)</button>
+  <button id="repair">✚ Repair HQ (10)</button><button id="end">End turn ▶</button>
+ </div>
+ <button class="primary" id="restart">Restart campaign</button>
+</section>
+<section class="panel"><h3>FIELD REPORT</h3><div class="log" id="log">Operation begins. Protect the HQ through five waves.</div></section>
+<div class="footer">A free fan-made prototype • Progress saved on this device</div>
+</main>
+<script>
+const N=7, HQ={x:3,y:6};
+let units=[], enemies=[], steel=30, base=100, wave=1, turn=1, selected=null, mode='', over=false, won=false;
+const key=(x,y)=>`${x},${y}`, dist=(a,b)=>Math.abs(a.x-b.x)+Math.abs(a.y-b.y);
+const logEl=document.getElementById('log');
+function say(s){logEl.innerHTML=s+'<br>'+logEl.innerHTML}
+function occupied(x,y){return units.some(u=>u.x===x&&u.y===y)||enemies.some(e=>e.x===x&&e.y===y)||(x===HQ.x&&y===HQ.y)}
+function addUnit(type,x,y,hp){units.push({id:Math.random().toString(36).slice(2),type,x,y,hp,max:hp,acted:false})}
+function save(){try{localStorage.setItem('ku-save',JSON.stringify({units,enemies,steel,base,wave,turn,over,won}))}catch(e){}}
+function render(){
+ document.getElementById('base').textContent=base;document.getElementById('steel').textContent=steel;document.getElementById('wave').textContent=wave+' / 5';
+ const b=document.getElementById('board');b.innerHTML='';
+ for(let y=0;y<N;y++)for(let x=0;x<N;x++){
+  const u=units.find(q=>q.x===x&&q.y===y),e=enemies.find(q=>q.x===x&&q.y===y),t=document.createElement('div');
+  t.className='tile'+(selected===u?' selected':'')+(mode==='move'&&selected&&dist(selected,{x,y})===1&&!occupied(x,y)?' target':'');
+  if(u)t.innerHTML=(u.type==='tank'?'🛡️':'🪖')+`<span class="hp">${u.hp}</span>`;
+  else if(e)t.innerHTML=(e.type==='tank'?'🚙':'👾')+`<span class="hp">${e.hp}</span>`;
+  else if(x===HQ.x&&y===HQ.y)t.innerHTML='🏰<span class="hp">${base}%</span>';
+  else t.textContent=(x+y)%5===0?'🌲':'';
+  t.onclick=()=>tileTap(x,y);b.appendChild(t);
+ }
+ document.querySelectorAll('.actions button').forEach(x=>x.disabled=over);
+ document.getElementById('move').disabled=over||!selected||selected.acted;
+ document.getElementById('attack').disabled=over||!selected||selected.acted;
+ document.getElementById('status').textContent=over?(won?'Victory! Five waves repelled.':'HQ lost. Restart to try again.'):(selected?`${selected.type.toUpperCase()} • HP ${selected.hp}/${selected.max}${selected.acted?' • orders used':''}`:'Select a friendly unit.');
+ save();
+}
+function tileTap(x,y){
+ if(over)return;
+ const e=enemies.find(q=>q.x===x&&q.y===y),u=units.find(q=>q.x===x&&q.y===y);
+ if(mode==='move'&&selected&&!occupied(x,y)&&dist(selected,{x,y})===1&&!selected.acted){selected.x=x;selected.y=y;selected.acted=true;mode='';say('Unit repositioned.');}
+ else if(mode==='attack'&&selected&&e&&dist(selected,e)<= (selected.type==='tank'?2:1)&&!selected.acted){e.hp-=selected.type==='tank'?45:25;selected.acted=true;mode='';say('Attack dealt damage.');if(e.hp<=0){enemies=enemies.filter(z=>z!==e);steel+=5;say('Enemy eliminated. +5 steel.');}}
+ else if(u){selected=u;mode='';}
+ else if(e){selected=null;mode='';}
+ render();
+}
+document.getElementById('move').onclick=()=>{mode='move';say('Choose an adjacent empty tile.');render()};
+document.getElementById('attack').onclick=()=>{mode='attack';say('Choose an enemy in range. Tanks have range 2.');render()};
+function spawn(){let count=wave+1;for(let i=0;i<count;i++){let x=(i*2+1)%7;while(occupied(x,0))x=(x+1)%7;enemies.push({type:wave>=3&&i===count-1?'tank':'infantry',x,y:0,hp:wave>=3&&i===count-1?65:35});}}
+function enemyTurn(){
+ for(const e of [...enemies]){
+  if(dist(e,HQ)<=1){base-=e.type==='tank'?18:10;say('Enemy hit the HQ!');continue;}
+  const targets=units.filter(u=>dist(e,u)<=1);
+  if(targets.length){targets[0].hp-=e.type==='tank'?20:12;if(targets[0].hp<=0){say('A friendly unit was lost.');units=units.filter(u=>u!==targets[0]);}continue;}
+  const options=[[e.x,e.y+1],[e.x-1,e.y],[e.x+1,e.y]].filter(([x,y])=>x>=0&&x<7&&y>=0&&y<7&&!occupied(x,y)).sort((a,b)=>dist({x:a[0],y:a[1]},HQ)-dist({x:b[0],y:b[1]},HQ));
+  if(options.length){e.x=options[0][0];e.y=options[0][1];}
+ }
+ if(base<=0){base=0;over=true;won=false;}
+}
+document.getElementById('end').onclick=()=>{
+ if(over)return;enemyTurn();if(!over&&enemies.length===0){if(wave===5){over=true;won=true;}else{wave++;steel+=10;spawn();say('Wave '+wave+' incoming. +10 steel supply.');}}
+ units.forEach(u=>u.acted=false);selected=null;mode='';turn++;render();
+};
+document.getElementById('tank').onclick=()=>{if(steel>=30&&units.length<8&&!occupied(4,5)){steel-=30;addUnit('tank',4,5,90);say('Tank deployed.');render();}};
+document.getElementById('repair').onclick=()=>{if(steel>=10&&base<100){steel-=10;base=Math.min(100,base+25);say('HQ repaired.');render();}};
+document.getElementById('restart').onclick=()=>{units=[];enemies=[];steel=30;base=100;wave=1;turn=1;selected=null;mode='';over=false;won=false;addUnit('infantry',2,5,50);addUnit('infantry',4,5,50);addUnit('tank',3,4,90);spawn();say('New operation started.');render();};
+document.getElementById('recruit').onclick=()=>{if(steel>=15&&units.length<8&&!occupied(1,5)){steel-=15;addUnit('infantry',1,5,50);say('Infantry recruited.');render();}};
+document.getElementById('restart').click();
+if('serviceWorker' in navigator)window.addEventListener('load',()=>navigator.serviceWorker.register('./sw.js').catch(()=>{}));
+</script></body></html>
